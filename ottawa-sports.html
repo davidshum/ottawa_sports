@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Ottawa Sports TV</title>
+
+  <!-- PWA / iOS -->
+  <meta name="apple-mobile-web-app-capable"           content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style"  content="black-translucent" />
+  <meta name="apple-mobile-web-app-title"             content="Ottawa Sports" />
+  <meta name="mobile-web-app-capable"                 content="yes" />
+  <meta name="theme-color"                            content="#0a0e1a" />
+  <meta name="description"                            content="Sports on CBC and CTV Ottawa today" />
+
+  <!-- Icon resolved immediately so iOS always gets a real URL -->
+  <link rel="apple-touch-icon" id="touch-icon" href="ottawa-icon.png" />
+  <script>
+    (function(){
+      var parts = location.pathname.split('/');
+      parts.pop();
+      var base = location.origin + parts.join('/') + '/';
+      document.getElementById('touch-icon').href = base + 'ottawa-icon.png';
+    })();
+  </script>
+
+  <style>
+    :root {
+      --bg:       #0a0e1a;
+      --surface:  #111827;
+      --surface2: #1c2336;
+      --border:   #1e2d4a;
+      --text:     #e8edf8;
+      --muted:    #7a8aaa;
+      --accent:   #cc0000;       /* CBC red */
+      --ctv:      #0057b8;       /* CTV blue */
+      --live:     #ef5350;
+      --live-glow:rgba(239,83,80,0.2);
+      --final:    #66bb6a;
+      --upcoming: #42a5f5;
+      --fav:      #ffc107;
+      --radius:   14px;
+      --radius-sm:8px;
+      --shadow:   0 4px 32px rgba(0,0,0,0.55);
+      --font:     -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+      --sat: env(safe-area-inset-top,    0px);
+      --sar: env(safe-area-inset-right,  0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left,   0px);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html { height: 100%; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      min-height: 100%;
+      padding-bottom: max(60px, calc(var(--sab) + 20px));
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ─── Offline Banner ─── */
+    #status-banner {
+      position: fixed;
+      top: calc(var(--sat) + 4px);
+      left: 50%; transform: translateX(-50%) translateY(-80px);
+      z-index: 500; padding: 8px 20px; border-radius: 20px;
+      font-size: 0.78rem; font-weight: 600;
+      transition: transform 0.35s cubic-bezier(0.34,1.56,0.64,1);
+      pointer-events: none; white-space: nowrap;
+    }
+    #status-banner.show    { transform: translateX(-50%) translateY(0); }
+    #status-banner.offline { background: #b71c1c; color: #fff; }
+    #status-banner.online  { background: #2e7d32; color: #fff; }
+
+    /* ─── Header ─── */
+    header {
+      background: linear-gradient(160deg, #0d1525 0%, #0a0e1a 100%);
+      border-bottom: 1px solid var(--border);
+      padding: max(28px, calc(var(--sat) + 14px)) 24px 18px;
+      padding-left:  max(24px, calc(var(--sal) + 16px));
+      padding-right: max(24px, calc(var(--sar) + 16px));
+      position: sticky; top: 0; z-index: 100;
+      backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    }
+
+    .header-inner {
+      display: flex; align-items: center;
+      justify-content: space-between; flex-wrap: wrap; gap: 12px;
+    }
+
+    .header-title {
+      display: flex; align-items: center; gap: 12px;
+    }
+
+    .channel-badges {
+      display: flex; gap: 6px;
+    }
+    .cbc-badge, .ctv-badge {
+      font-size: 0.7rem; font-weight: 800; letter-spacing: 0.5px;
+      border-radius: 5px; padding: 3px 8px;
+    }
+    .cbc-badge { background: var(--accent); color: #fff; }
+    .ctv-badge { background: var(--ctv);    color: #fff; }
+
+    .header-text h1 {
+      font-size: 1.5rem; font-weight: 700; letter-spacing: -0.3px;
+      background: linear-gradient(135deg, #fff 40%, #7a8aaa);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .header-text p { color: var(--muted); font-size: 0.78rem; margin-top: 2px; }
+
+    .header-right {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    }
+    #last-updated { color: var(--muted); font-size: 0.75rem; }
+
+    .btn {
+      background: var(--surface2); color: var(--text);
+      border: 1px solid var(--border); border-radius: var(--radius-sm);
+      padding: 7px 14px; font-size: 0.8rem; cursor: pointer;
+      font-family: var(--font); transition: all 0.18s;
+      display: inline-flex; align-items: center; gap: 5px;
+      touch-action: manipulation;
+    }
+    .btn:hover, .btn:active { background: var(--accent); border-color: var(--accent); }
+
+    /* Toggle */
+    .toggle-wrap {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 0.78rem; color: var(--muted); cursor: pointer;
+      user-select: none; touch-action: manipulation;
+    }
+    .toggle { position: relative; width: 36px; height: 20px; flex-shrink: 0; }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .toggle-track {
+      position: absolute; inset: 0; background: var(--surface2);
+      border-radius: 20px; border: 1px solid var(--border);
+      transition: background 0.2s; cursor: pointer;
+    }
+    .toggle input:checked + .toggle-track { background: var(--accent); border-color: var(--accent); }
+    .toggle-track::after {
+      content: ''; position: absolute; width: 14px; height: 14px;
+      background: #fff; border-radius: 50%; top: 2px; left: 2px; transition: transform 0.2s;
+    }
+    .toggle input:checked + .toggle-track::after { transform: translateX(16px); }
+
+    /* ─── Install hint ─── */
+    #install-hint {
+      display: none; margin: 10px 20px 0;
+      padding: 11px 16px;
+      background: rgba(0,87,184,0.1); border: 1px solid var(--ctv);
+      border-radius: var(--radius-sm); font-size: 0.78rem; color: var(--text); line-height: 1.5;
+    }
+    #install-hint strong { color: var(--upcoming); }
+    #install-hint-close {
+      float: right; background: none; border: none; color: var(--muted);
+      cursor: pointer; font-size: 1rem; margin-left: 8px;
+    }
+
+    /* ─── Filter bar ─── */
+    .filter-bar {
+      padding: 12px 24px;
+      padding-left:  max(24px, calc(var(--sal) + 16px));
+      padding-right: max(24px, calc(var(--sar) + 16px));
+      display: flex; flex-wrap: nowrap; align-items: center; gap: 8px;
+      border-bottom: 1px solid var(--border); background: var(--bg);
+      overflow-x: auto; -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .filter-bar::-webkit-scrollbar { display: none; }
+    .filter-label {
+      font-size: 0.72rem; color: var(--muted); text-transform: uppercase;
+      letter-spacing: 0.8px; flex-shrink: 0; margin-right: 2px;
+    }
+    .sport-chip {
+      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+      border-radius: 20px; padding: 5px 13px; font-size: 0.78rem; font-weight: 500;
+      cursor: pointer; transition: all 0.18s; user-select: none;
+      flex-shrink: 0; touch-action: manipulation; white-space: nowrap;
+    }
+    .sport-chip.active { color: #fff; border-color: transparent; }
+
+    /* ─── Main ─── */
+    .main {
+      padding: 20px;
+      padding-left:  max(20px, calc(var(--sal) + 16px));
+      padding-right: max(20px, calc(var(--sar) + 16px));
+      max-width: 1200px; margin: 0 auto;
+    }
+
+    /* ─── No-games-on-tv notice ─── */
+    .channel-filter-notice {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(204,0,0,0.08); border: 1px solid rgba(204,0,0,0.2);
+      border-radius: 8px; padding: 6px 12px;
+      font-size: 0.75rem; color: var(--muted); margin-bottom: 20px;
+    }
+    .channel-filter-notice.off {
+      background: rgba(0,87,184,0.08); border-color: rgba(0,87,184,0.2);
+    }
+
+    /* Loading */
+    .loading-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(300px,1fr)); gap: 16px; }
+    .skeleton {
+      background: var(--surface); border-radius: var(--radius); height: 140px;
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:.6}50%{opacity:.3} }
+
+    .empty-state { text-align: center; padding: 60px 24px; color: var(--muted); }
+    .empty-state .icon { font-size: 3rem; margin-bottom: 12px; }
+    .empty-state h3 { font-size: 1.05rem; margin-bottom: 8px; color: var(--text); }
+    .empty-state p  { font-size: 0.85rem; line-height: 1.6; }
+
+    /* ─── Sport section ─── */
+    .sport-section { margin-bottom: 32px; }
+    .sport-header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .sport-badge  { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .sport-title  { font-size: 0.9rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; }
+    .sport-count  { font-size: 0.72rem; background: var(--surface2); color: var(--muted); border-radius: 10px; padding: 2px 8px; }
+
+    .games-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(300px,1fr)); gap: 14px; }
+
+    /* ─── Game Card ─── */
+    .game-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px;
+      display: flex; flex-direction: column; gap: 14px;
+      transition: transform 0.18s, border-color 0.18s, box-shadow 0.18s;
+      position: relative; overflow: hidden;
+    }
+    @media (hover:hover) {
+      .game-card:hover { transform: translateY(-2px); box-shadow: var(--shadow); border-color: #334; }
+    }
+    .game-card:active { transform: scale(0.99); }
+    .game-card.live {
+      border-color: rgba(239,83,80,0.4);
+      box-shadow: 0 0 0 1px rgba(239,83,80,0.1), inset 0 0 40px rgba(239,83,80,0.04);
+    }
+    .game-card.has-fav { border-color: rgba(255,193,7,0.35); }
+    .game-card.has-fav::before {
+      content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+      background: linear-gradient(90deg, var(--fav) 0%, transparent 100%);
+    }
+    .game-card.live.has-fav {
+      border-color: rgba(255,193,7,0.4);
+      box-shadow: 0 0 0 1px rgba(255,193,7,0.1), inset 0 0 40px rgba(255,193,7,0.04);
+    }
+
+    /* CBC/CTV stripe on cards */
+    .game-card.on-cbc { border-left: 3px solid var(--accent); }
+    .game-card.on-ctv { border-left: 3px solid var(--ctv); }
+    .game-card.on-both{ border-left: 3px solid var(--fav); }
+
+    .card-top { display: flex; align-items: center; justify-content: space-between; }
+
+    .game-status { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.6px; border-radius: 6px; padding: 3px 8px; text-transform: uppercase; }
+    .status-live { background: var(--live-glow); color: var(--live); animation: live-blink 2s ease-in-out infinite; }
+    @keyframes live-blink { 0%,100%{opacity:1}50%{opacity:.7} }
+    .status-pre  { background: rgba(66,165,245,0.12); color: var(--upcoming); }
+    .status-post { background: rgba(102,187,106,0.12); color: var(--final); }
+    .live-detail { font-size: 0.72rem; color: var(--muted); }
+
+    .teams { display: flex; flex-direction: column; gap: 10px; }
+    .team-row { display: flex; align-items: center; gap: 10px; }
+    .team-logo { width: 34px; height: 34px; object-fit: contain; flex-shrink: 0; border-radius: 4px; }
+    .team-logo-placeholder { width: 34px; height: 34px; background: var(--surface2); border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 1rem; flex-shrink: 0; }
+    .team-info { flex: 1; min-width: 0; }
+    .team-name-row { display: flex; align-items: center; gap: 5px; }
+    .team-name { font-size: 0.9rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .team-fav-star { font-size: 0.7rem; color: var(--fav); flex-shrink: 0; }
+    .team-record { font-size: 0.7rem; color: var(--muted); }
+    .team-score { font-size: 1.4rem; font-weight: 800; min-width: 36px; text-align: right; letter-spacing: -0.5px; }
+    .score-hidden { font-size: 1rem; color: var(--muted); letter-spacing: 2px; }
+    .score-winner { color: #fff; }
+    .score-loser  { color: var(--muted); }
+    .teams-divider { height: 1px; background: var(--border); margin: 0 44px; }
+
+    .card-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+    .networks { display: flex; flex-wrap: wrap; gap: 5px; }
+    .network-badge { font-size: 0.68rem; font-weight: 700; border-radius: 5px; padding: 2px 7px; white-space: nowrap; }
+    .net-cbc     { background: #cc0000; color: #fff; }
+    .net-ctv     { background: #0057b8; color: #fff; }
+    .net-tsn     { background: #0d2481; color: #fff; }
+    .net-snet    { background: #cc3300; color: #fff; }
+    .net-espn    { background: #c62828; color: #fff; }
+    .net-nbc     { background: #f57f17; color: #000; }
+    .net-nhl     { background: #1565c0; color: #fff; }
+    .net-rds     { background: #0057b8; color: #fff; }
+    .net-tva     { background: #e65100; color: #fff; }
+    .net-other   { background: var(--surface2); color: var(--muted); border: 1px solid var(--border); }
+    .net-dimmed  { opacity: 0.3; filter: grayscale(0.5); }
+
+    /* Score toggle */
+    .score-toggle-wrap { display: flex; align-items: center; gap: 6px; font-size: 0.7rem; color: var(--muted); touch-action: manipulation; }
+    .score-toggle { position: relative; width: 30px; height: 17px; flex-shrink: 0; }
+    .score-toggle input { opacity: 0; width: 0; height: 0; }
+    .score-toggle-track { position: absolute; inset: 0; background: var(--surface2); border-radius: 20px; border: 1px solid var(--border); transition: background 0.2s; cursor: pointer; }
+    .score-toggle input:checked + .score-toggle-track { background: var(--live); border-color: var(--live); }
+    .score-toggle-track::after { content: ''; position: absolute; width: 11px; height: 11px; background: #fff; border-radius: 50%; top: 2px; left: 2px; transition: transform 0.2s; }
+    .score-toggle input:checked + .score-toggle-track::after { transform: translateX(13px); }
+
+    .event-card .event-title    { font-size: 0.95rem; font-weight: 600; }
+    .event-card .event-subtitle { font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
+
+    /* ─── Responsive ─── */
+    @media (max-width: 600px) {
+      .header-text h1 { font-size: 1.25rem; }
+      .games-grid { grid-template-columns: 1fr; }
+      #last-updated { display: none; }
+    }
+
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<!-- ─── Status Banner ─── -->
+<div id="status-banner"></div>
+
+<!-- ─── Header ─── -->
+<header>
+  <div class="header-inner">
+    <div class="header-title">
+      <div>
+        <div class="channel-badges">
+          <span class="cbc-badge">CBC</span>
+          <span class="ctv-badge">CTV</span>
+        </div>
+      </div>
+      <div class="header-text">
+        <h1>Ottawa Sports TV</h1>
+        <p id="today-date"></p>
+      </div>
+    </div>
+    <div class="header-right">
+      <span id="last-updated"></span>
+      <label class="toggle-wrap" title="Show all sports, not just CBC &amp; CTV">
+        <span class="toggle">
+          <input type="checkbox" id="all-channels-toggle" />
+          <span class="toggle-track"></span>
+        </span>
+        <span id="all-channels-label">CBC &amp; CTV Only</span>
+      </label>
+      <label class="toggle-wrap" title="Reveal all scores">
+        <span class="toggle">
+          <input type="checkbox" id="scores-toggle" />
+          <span class="toggle-track"></span>
+        </span>
+        <span id="scores-label">Scores Off</span>
+      </label>
+      <button class="btn" id="refresh-btn">↻ Refresh</button>
+    </div>
+  </div>
+</header>
+
+<!-- ─── Install Hint ─── -->
+<div id="install-hint">
+  <button id="install-hint-close">✕</button>
+  <strong>Add to Home Screen</strong><br>
+  Tap <strong>Share ⬆</strong> then <strong>"Add to Home Screen"</strong> to install as an app.
+</div>
+
+<!-- ─── Filter Bar ─── -->
+<div class="filter-bar" id="filter-bar"></div>
+
+<!-- ─── Main ─── -->
+<main class="main" id="main-content">
+  <div class="loading-grid">
+    <div class="skeleton"></div><div class="skeleton"></div>
+    <div class="skeleton"></div><div class="skeleton"></div>
+  </div>
+</main>
+
+<script>
+// ══════════════════════════════════════════════════════════
+//  OTTAWA CHANNELS
+// ══════════════════════════════════════════════════════════
+// Names as they appear in ESPN broadcast data
+const CBC_NAMES = ['CBC','CBC Sports'];
+const CTV_NAMES = ['CTV','CTV2','CTV Ottawa'];
+
+// Also show these as "related Canadian" with dimmed style
+const CA_OTHERS = ['TSN','TSN2','TSN3','TSN4','TSN5','Sportsnet','SN','SN1','SN360','SN Pacific','SN Ontario','SN West','SN East','RDS','TVA Sports','NHLN','NHL Network'];
+
+function isCBC(name) { return CBC_NAMES.some(c => name.toLowerCase().includes(c.toLowerCase())); }
+function isCTV(name) { return CTV_NAMES.some(c => name.toLowerCase().includes(c.toLowerCase())); }
+function isMyChannel(name) { return isCBC(name) || isCTV(name); }
+
+// ══════════════════════════════════════════════════════════
+//  SPORTS — focused on what airs on CBC & CTV Canada
+// ══════════════════════════════════════════════════════════
+const SPORTS = {
+  nhl:       { label:'NHL Hockey',        color:'#1565c0', emoji:'🏒', url:'https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard' },
+  cfl:       { label:'CFL',               color:'#cc0000', emoji:'🏈', url:'https://site.api.espn.com/apis/site/v2/sports/football/cfl/scoreboard' },
+  nfl:       { label:'NFL Football',      color:'#2e7d32', emoji:'🏈', url:'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard' },
+  worldcup:  { label:'FIFA World Cup',    color:'#c8a900', emoji:'🏆', url:'https://site.api.espn.com/apis/site/v2/sports/soccer/fifa.world/scoreboard' },
+  mls:       { label:'MLS Soccer',        color:'#1a237e', emoji:'⚽', url:'https://site.api.espn.com/apis/site/v2/sports/soccer/usa.1/scoreboard' },
+  nba:       { label:'NBA Basketball',    color:'#c9632a', emoji:'🏀', url:'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard' },
+  mlb:       { label:'MLB Baseball',      color:'#c62828', emoji:'⚾', url:'https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard' },
+  tennis:    { label:'Tennis',            color:'#558b2f', emoji:'🎾', url:'https://site.api.espn.com/apis/site/v2/sports/tennis/scoreboard' },
+  f1:        { label:'Formula 1',         color:'#b71c1c', emoji:'🏎', url:'https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard' },
+  golf:      { label:'Golf',              color:'#2e7d32', emoji:'⛳', url:'https://site.api.espn.com/apis/site/v2/sports/golf/leaderboard' },
+};
+
+// Ottawa's home teams — auto-favourited
+const OTTAWA_TEAMS = new Set([
+  'Ottawa Senators',
+  'Ottawa Redblacks',
+  'Atlético Ottawa',
+  'Ottawa BlackJacks',
+]);
+
+// ══════════════════════════════════════════════════════════
+//  STATE
+// ══════════════════════════════════════════════════════════
+const STORAGE_KEY = 'ottawa-sports-v1';
+let activeFilters  = new Set(Object.keys(SPORTS));
+let allChannels    = false;   // false = CBC/CTV only; true = show all
+let globalScores   = false;
+let allGames       = {};
+let scoreVis       = {};
+let customFavs     = new Set(); // user-added favourites on top of Ottawa teams
+
+function saveFavs() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ favs:[...customFavs], filters:[...activeFilters] }));
+}
+function loadFavs() {
+  try {
+    const d = JSON.parse(localStorage.getItem(STORAGE_KEY)||'null');
+    if(!d) return;
+    if(Array.isArray(d.favs))    customFavs   = new Set(d.favs);
+    if(Array.isArray(d.filters)) activeFilters = new Set(d.filters);
+  } catch(e){}
+}
+
+function isFav(name) { return OTTAWA_TEAMS.has(name) || customFavs.has(name); }
+
+// ══════════════════════════════════════════════════════════
+//  ESPN HELPERS
+// ══════════════════════════════════════════════════════════
+function getNetworks(ev) {
+  const nets = new Set();
+  (ev.competitions?.[0]?.broadcasts||[]).forEach(b=>(b.names||[]).forEach(n=>nets.add(n)));
+  return [...nets].filter(Boolean);
+}
+function getStatus(ev) {
+  const s = ev.competitions?.[0]?.status;
+  if(!s) return { state:'pre', detail:'' };
+  return { state:s.type?.state||'pre', detail:s.type?.shortDetail||s.displayClock||'' };
+}
+function getCompetitors(ev) {
+  return (ev.competitions?.[0]?.competitors||[]).map(c=>({
+    name:  c.team?.displayName||c.athlete?.displayName||c.displayName||'TBD',
+    logo:  c.team?.logo||c.athlete?.headshot?.href||'',
+    score: c.score,
+    record:c.records?.[0]?.summary||'',
+    homeAway:c.homeAway,
+    winner:c.winner,
+  }));
+}
+function getStartTime(ev) {
+  if(!ev.date) return '';
+  const d   = new Date(ev.date);
+  const now = new Date();
+  // Convert to Eastern Time for Ottawa display
+  const timeStr = d.toLocaleTimeString('en-CA',{hour:'numeric',minute:'2-digit',timeZone:'America/Toronto',hour12:true}).toUpperCase();
+  const isToday = d.toLocaleDateString('en-CA',{timeZone:'America/Toronto'}) === now.toLocaleDateString('en-CA',{timeZone:'America/Toronto'});
+  if(isToday) return timeStr + ' ET';
+  const dateStr = d.toLocaleDateString('en-CA',{weekday:'short',month:'short',day:'numeric',timeZone:'America/Toronto'});
+  return `${dateStr} · ${timeStr} ET`;
+}
+
+// ══════════════════════════════════════════════════════════
+//  NETWORK BADGE
+// ══════════════════════════════════════════════════════════
+function netClass(name) {
+  const n = name.toLowerCase();
+  if(n.includes('cbc'))       return 'net-cbc';
+  if(n.includes('ctv'))       return 'net-ctv';
+  if(n.includes('tsn'))       return 'net-tsn';
+  if(n.includes('sportsnet')||n==='sn'||n.startsWith('sn ')) return 'net-snet';
+  if(n.includes('rds'))       return 'net-rds';
+  if(n.includes('tva'))       return 'net-tva';
+  if(n.includes('espn'))      return 'net-espn';
+  if(n.includes('nbc'))       return 'net-nbc';
+  if(n.includes('nhl'))       return 'net-nhl';
+  return 'net-other';
+}
+
+// ══════════════════════════════════════════════════════════
+//  FETCH
+// ══════════════════════════════════════════════════════════
+async function fetchSport(key) {
+  const s = SPORTS[key]; if(!s) return [];
+  try {
+    const r = await fetch(s.url,{cache:'no-store'});
+    if(!r.ok) return [];
+    return ((await r.json()).events||[]).map(ev=>({...ev,_sport:key}));
+  } catch(e){ return []; }
+}
+async function fetchAll() {
+  const keys = [...activeFilters];
+  const res  = await Promise.all(keys.map(k=>fetchSport(k)));
+  allGames   = {};
+  keys.forEach((k,i)=>{ allGames[k]=res[i]; });
+  document.getElementById('last-updated').textContent =
+    'Updated ' + new Date().toLocaleTimeString('en-CA',{hour:'numeric',minute:'2-digit',timeZone:'America/Toronto'}).toUpperCase() + ' ET';
+}
+
+// ══════════════════════════════════════════════════════════
+//  RENDER
+// ══════════════════════════════════════════════════════════
+function renderTeamRow(comp, isLive, isPost, eventId, scoreShown) {
+  const logo = comp.logo
+    ? `<img class="team-logo" src="${comp.logo}" alt="${comp.name}" onerror="this.style.display='none'" loading="lazy">`
+    : `<div class="team-logo-placeholder">🏅</div>`;
+  const star = isFav(comp.name) ? `<span class="team-fav-star">⭐</span>` : '';
+  let score = '';
+  if((isLive||isPost) && comp.score!==undefined) {
+    if(scoreShown) {
+      const wc = comp.winner===true?'score-winner':comp.winner===false?'score-loser':'';
+      score = `<span class="team-score ${wc}">${comp.score}</span>`;
+    } else {
+      score = `<span class="team-score score-hidden">••</span>`;
+    }
+  }
+  return `<div class="team-row">${logo}<div class="team-info"><div class="team-name-row"><span class="team-name">${comp.name}</span>${star}</div>${comp.record?`<div class="team-record">${comp.record}</div>`:''}</div>${score}</div>`;
+}
+
+function renderCard(ev) {
+  const sport  = SPORTS[ev._sport];
+  const status = getStatus(ev);
+  const nets   = getNetworks(ev);
+  const isLive = status.state==='in', isPost=status.state==='post';
+  const eventId = ev.id||ev.uid||Math.random().toString(36).slice(2);
+  if(scoreVis[eventId]===undefined) scoreVis[eventId]=false;
+  const scoreShown = globalScores ? true : scoreVis[eventId];
+  const comps = getCompetitors(ev);
+  const hasFav = comps.some(c=>isFav(c.name));
+
+  const hasCBC  = nets.some(n=>isCBC(n));
+  const hasCTV  = nets.some(n=>isCTV(n));
+  const stripeClass = hasCBC && hasCTV ? 'on-both' : hasCBC ? 'on-cbc' : hasCTV ? 'on-ctv' : '';
+
+  // Date-aware badges
+  const isTodayGame = ev.date ? (() => {
+    const d = new Date(ev.date);
+    const now = new Date();
+    return d.toLocaleDateString('en-CA',{timeZone:'America/Toronto'}) === now.toLocaleDateString('en-CA',{timeZone:'America/Toronto'});
+  })() : true;
+  const finalLabel = isTodayGame ? 'Final' : 'Final · ' + new Date(ev.date).toLocaleDateString('en-CA',{weekday:'short',month:'short',day:'numeric',timeZone:'America/Toronto'});
+  const badge = isLive
+    ? `<span class="game-status status-live">● Live</span>`
+    : isPost
+      ? `<span class="game-status status-post">${finalLabel}</span>`
+      : `<span class="game-status status-pre">${getStartTime(ev)}</span>`;
+
+  const toggle = (isLive||isPost) ? `
+    <label class="score-toggle-wrap" onclick="event.stopPropagation()">
+      <span class="score-toggle">
+        <input type="checkbox" ${scoreShown?'checked':''} onchange="toggleScore('${eventId}',this.checked)"/>
+        <span class="score-toggle-track"></span>
+      </span>
+      ${scoreShown?'Score On':'Score Off'}
+    </label>` : '';
+
+  const netBadges = nets.length
+    ? nets.map(n => {
+        const onMine = isMyChannel(n);
+        const dimmed = !allChannels && !onMine ? ' net-dimmed' : '';
+        return `<span class="network-badge ${netClass(n)}${dimmed}">${n}</span>`;
+      }).join('')
+    : '<span class="network-badge net-other">TBD</span>';
+
+  let teams = '';
+  if(comps.length>=2) {
+    const away=comps.find(c=>c.homeAway==='away')||comps[0];
+    const home=comps.find(c=>c.homeAway==='home')||comps[1];
+    teams=`<div class="teams" data-event="${eventId}">${renderTeamRow(away,isLive,isPost,eventId,scoreShown)}<div class="teams-divider"></div>${renderTeamRow(home,isLive,isPost,eventId,scoreShown)}</div>`;
+  } else if(comps.length===1) {
+    teams=`<div class="teams" data-event="${eventId}">${renderTeamRow(comps[0],isLive,isPost,eventId,scoreShown)}</div>`;
+  } else {
+    teams=`<div class="event-card"><div class="event-title">${ev.name||ev.shortName||'Event'}</div><div class="event-subtitle">${ev.shortName!==ev.name?(ev.shortName||''):''}</div></div>`;
+  }
+
+  return `
+    <div class="game-card ${isLive?'live':''} ${hasFav?'has-fav':''} ${stripeClass}" data-event-id="${eventId}">
+      <div class="card-top">${badge}${isLive?`<span class="live-detail">${status.detail}</span>`:''}</div>
+      ${teams}
+      <div class="card-footer"><div class="networks">${netBadges}</div>${toggle}</div>
+    </div>`;
+}
+
+function hasMyChannel(nets) { return nets.some(n=>isMyChannel(n)); }
+
+function renderAll() {
+  const main = document.getElementById('main-content');
+  let html = '', total = 0;
+
+  for(const key of Object.keys(SPORTS)) {
+    if(!activeFilters.has(key)) continue;
+    let evs = allGames[key]||[];
+
+    // Filter to CBC/CTV unless "all channels" is on
+    if(!allChannels) {
+      evs = evs.filter(ev => {
+        const nets = getNetworks(ev);
+        // No broadcast info? Show it (could be on CBC/CTV, data just missing)
+        return !nets.length || hasMyChannel(nets);
+      });
+    }
+
+    if(!evs.length) continue;
+    total += evs.length;
+
+    const sport = SPORTS[key];
+    evs = [...evs].sort((a,b)=>{
+      const o={in:0,pre:1,post:2};
+      const sa=getStatus(a).state, sb=getStatus(b).state;
+      if(sa!==sb) return (o[sa]??3)-(o[sb]??3);
+      return new Date(a.date)-new Date(b.date);
+    });
+
+    // Ottawa Senators/Redblacks games float to top within their sport
+    evs.sort((a,b)=>{
+      const aFav = getCompetitors(a).some(c=>isFav(c.name));
+      const bFav = getCompetitors(b).some(c=>isFav(c.name));
+      return (bFav?1:0)-(aFav?1:0);
+    });
+
+    html += `
+      <div class="sport-section">
+        <div class="sport-header">
+          <div class="sport-badge" style="background:${sport.color}"></div>
+          <span class="sport-title">${sport.emoji} ${sport.label}</span>
+          <span class="sport-count">${evs.length} game${evs.length!==1?'s':''}</span>
+        </div>
+        <div class="games-grid">${evs.map(ev=>renderCard(ev)).join('')}</div>
+      </div>`;
+  }
+
+  if(!total) {
+    html = `
+      <div class="empty-state">
+        <div class="icon">📺</div>
+        <h3>No games on CBC or CTV right now</h3>
+        <p>Nothing scheduled today on your channels.<br>
+        Toggle <strong>"CBC &amp; CTV Only"</strong> off to see all available games,<br>
+        or check back later — schedules update automatically.</p>
+      </div>`;
+  }
+
+  main.innerHTML = html;
+}
+
+// ══════════════════════════════════════════════════════════
+//  SCORE TOGGLE
+// ══════════════════════════════════════════════════════════
+function toggleScore(eventId, shown) {
+  scoreVis[eventId] = shown;
+  document.querySelectorAll(`[data-event-id="${eventId}"]`).forEach(card => {
+    const c = card.querySelector(`[data-event="${eventId}"]`); if(!c) return;
+    let ev = null;
+    for(const g of Object.values(allGames)) { ev=g.find(e=>(e.id||e.uid)===eventId); if(ev)break; }
+    if(!ev) return;
+    const st=getStatus(ev), comps=getCompetitors(ev);
+    const isLive=st.state==='in', isPost=st.state==='post';
+    const ss = globalScores?true:shown;
+    if(comps.length>=2){
+      const away=comps.find(c=>c.homeAway==='away')||comps[0];
+      const home=comps.find(c=>c.homeAway==='home')||comps[1];
+      c.innerHTML=renderTeamRow(away,isLive,isPost,eventId,ss)+'<div class="teams-divider"></div>'+renderTeamRow(home,isLive,isPost,eventId,ss);
+    }
+    card.querySelectorAll('.score-toggle-wrap').forEach(l=>{
+      const tn=[...l.childNodes].find(n=>n.nodeType===3);
+      if(tn) tn.textContent=ss?' Score On':' Score Off';
+    });
+  });
+}
+
+// ══════════════════════════════════════════════════════════
+//  FILTER BAR
+// ══════════════════════════════════════════════════════════
+function renderFilterBar() {
+  const bar = document.getElementById('filter-bar');
+  bar.innerHTML = '';
+  const lbl = document.createElement('span');
+  lbl.className = 'filter-label'; lbl.textContent = 'Sports';
+  bar.appendChild(lbl);
+  for(const [key,sport] of Object.entries(SPORTS)) {
+    const active = activeFilters.has(key);
+    const chip = document.createElement('span');
+    chip.className = `sport-chip ${active?'active':''}`;
+    chip.textContent = `${sport.emoji} ${sport.label}`;
+    if(active) chip.style.background = sport.color;
+    chip.addEventListener('click',()=>{
+      if(activeFilters.has(key)) { activeFilters.delete(key); chip.classList.remove('active'); chip.style.background=''; }
+      else { activeFilters.add(key); chip.classList.add('active'); chip.style.background=sport.color; }
+      saveFavs();
+      fetchAll().then(renderAll);
+    });
+    bar.appendChild(chip);
+  }
+}
+
+// ══════════════════════════════════════════════════════════
+//  PWA
+// ══════════════════════════════════════════════════════════
+function buildCanvasIcon() {
+  const c=document.createElement('canvas'); c.width=c.height=512;
+  const ctx=c.getContext('2d'), s=512;
+  // Dark background
+  ctx.fillStyle='#0a0e1a'; ctx.fillRect(0,0,s,s);
+  // Red CBC stripe left
+  ctx.fillStyle='#cc0000'; ctx.fillRect(0,0,s*.12,s);
+  // Blue CTV stripe right
+  ctx.fillStyle='#0057b8'; ctx.fillRect(s*.88,0,s*.12,s);
+  // Hockey puck
+  ctx.fillStyle='#1a1a2e';
+  ctx.beginPath(); ctx.ellipse(s*.5,s*.48,s*.22,s*.15,0,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle='#334'; ctx.lineWidth=6;
+  ctx.beginPath(); ctx.ellipse(s*.5,s*.48,s*.22,s*.15,0,0,Math.PI*2); ctx.stroke();
+  // Hockey stick
+  ctx.strokeStyle='#c8a060'; ctx.lineWidth=14; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(s*.35,s*.72); ctx.lineTo(s*.35,s*.28); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(s*.35,s*.72); ctx.lineTo(s*.58,s*.72); ctx.stroke();
+  // Maple leaf (simple)
+  ctx.fillStyle='#cc0000'; ctx.font=`${Math.round(s*.18)}px serif`;
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText('🍁', s*.72, s*.28);
+  return c.toDataURL('image/png');
+}
+
+function setupPWA() {
+  const parts = location.pathname.split('/'); parts.pop();
+  const base    = location.origin + parts.join('/') + '/';
+  const iconUrl = base + 'ottawa-icon.png';
+  const touchIcon = document.getElementById('touch-icon');
+  if(touchIcon) touchIcon.href = iconUrl;
+
+  function applyManifest(src) {
+    const manifest = {
+      name:'Ottawa Sports TV', short_name:'Ottawa Sports',
+      description:'Sports on CBC and CTV Ottawa',
+      start_url:base, scope:base,
+      display:'standalone', orientation:'any',
+      background_color:'#0a0e1a', theme_color:'#0a0e1a',
+      icons:[{src,sizes:'any',type:'image/png',purpose:'any maskable'}]
+    };
+    const blob=new Blob([JSON.stringify(manifest)],{type:'application/manifest+json'});
+    const ml=document.createElement('link'); ml.rel='manifest'; ml.href=URL.createObjectURL(blob);
+    document.head.appendChild(ml);
+  }
+  const test=new Image();
+  test.onload =()=>applyManifest(iconUrl);
+  test.onerror=()=>applyManifest(buildCanvasIcon());
+  test.src=iconUrl+'?v='+Date.now();
+}
+
+function registerSW() {
+  if(!('serviceWorker' in navigator)) return;
+  const swPath = location.pathname.replace(/\/[^/]*$/,'/')+  'sw.js';
+  navigator.serviceWorker.register(swPath).catch(()=>{});
+}
+
+// ══════════════════════════════════════════════════════════
+//  OFFLINE/ONLINE
+// ══════════════════════════════════════════════════════════
+let _bannerTimer=null;
+function showBanner(msg,type){
+  const el=document.getElementById('status-banner');
+  if(_bannerTimer) clearTimeout(_bannerTimer);
+  el.textContent=msg; el.className=`show ${type}`;
+  _bannerTimer=setTimeout(()=>el.classList.remove('show'),3500);
+}
+window.addEventListener('offline',()=>showBanner('⚡ Offline — showing cached data','offline'));
+window.addEventListener('online', ()=>{ showBanner('✓ Back online','online'); fetchAll().then(renderAll); });
+
+// ══════════════════════════════════════════════════════════
+//  INSTALL HINT
+// ══════════════════════════════════════════════════════════
+function maybeShowInstallHint(){
+  const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent);
+  const isStandalone=window.navigator.standalone||window.matchMedia('(display-mode:standalone)').matches;
+  if(isIOS&&!isStandalone&&!sessionStorage.getItem('ottawa-hint-dismissed'))
+    document.getElementById('install-hint').style.display='block';
+}
+document.getElementById('install-hint-close').addEventListener('click',()=>{
+  document.getElementById('install-hint').style.display='none';
+  sessionStorage.setItem('ottawa-hint-dismissed','1');
+});
+
+// ══════════════════════════════════════════════════════════
+//  WIRING
+// ══════════════════════════════════════════════════════════
+document.getElementById('all-channels-toggle').addEventListener('change', e => {
+  allChannels = e.target.checked;
+  document.getElementById('all-channels-label').textContent =
+    allChannels ? 'All Channels' : 'CBC & CTV Only';
+  renderAll();
+});
+
+document.getElementById('scores-toggle').addEventListener('change', e => {
+  globalScores = e.target.checked;
+  document.getElementById('scores-label').textContent = globalScores ? 'Scores On' : 'Scores Off';
+  if(!globalScores) Object.keys(scoreVis).forEach(id=>{scoreVis[id]=false;});
+  renderAll();
+});
+
+document.getElementById('refresh-btn').addEventListener('click', init);
+setInterval(()=>{ fetchAll().then(renderAll); }, 60_000);
+
+// ══════════════════════════════════════════════════════════
+//  BOOT
+// ══════════════════════════════════════════════════════════
+async function init() {
+  document.getElementById('main-content').innerHTML =
+    '<div class="loading-grid">'+Array(4).fill('<div class="skeleton"></div>').join('')+'</div>';
+  await fetchAll();
+  renderAll();
+}
+
+loadFavs();
+setupPWA();
+registerSW();
+maybeShowInstallHint();
+
+document.getElementById('today-date').textContent = new Date().toLocaleDateString('en-CA', {
+  weekday:'long', year:'numeric', month:'long', day:'numeric', timeZone:'America/Toronto'
+});
+
+renderFilterBar();
+init();
+</script>
+</body>
+</html>
